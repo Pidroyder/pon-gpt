@@ -1,6 +1,6 @@
 # 🤖 PonGPT — твой личный ИИ-помощник
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/Pidroyder/pon-gpt/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/Pidroyder/pon-gpt/releases)
 ![Platform](https://img.shields.io/badge/platform-Android-brightgreen.svg)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
