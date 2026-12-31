@@ -3,6 +3,12 @@ import threading
 
 from kivy.clock import Clock
 from kivy.utils import platform
+if platform == 'android':
+    from android_voice_input import AndroidVoiceInput
+try:
+    import speech_recognition
+except:
+    pass
 
 
 class VoiceInput:
@@ -13,14 +19,12 @@ class VoiceInput:
 
         if platform == 'android':
             try:
-                from android_voice_input import AndroidVoiceInput
                 self._impl = AndroidVoiceInput()
             except Exception as e:
                 raise RuntimeError(f'Android voice error: {e}')
         else:
             try:
-                import speech_recognition as sr
-                self._impl = _DesktopVoiceInput(sr)
+                self._impl = _DesktopVoiceInput(speech_recognition)
             except Exception as e:
                 raise RuntimeError(f'Voice init error: {e}')
 

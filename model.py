@@ -1,55 +1,78 @@
 # Импорт зависимостей
-import json
+import requests
 
-from ollama import Client
-
-from api_token import API_TOKEN
 from history_manager import HistoryManager
 from language_manager import LanguageManager
 from prompt_manager import PromptManager
 
-# Создаем клиент
-client = Client(
-    host='https://ollama.com',
-    headers={'Authorization': 'Bearer ' + API_TOKEN}
+# Константы ссылок на api, модели, таймауты
+API_URLS = (
+    'https://api.apiaifree.com/v1/chat/completions',
+    'https://api.apisfreellm.com/v1/chat/completions',
+    'https://flm.stonech.at/v1/chat/completions',
 )
+MODEL_NAMES = ('free-ai', 'free-ai', 'auto')
+TIMEOUT = (10, 45)
 
 
-# Создаем функцию получения ответа от нейросети
-def get_ai_response(prompt: str, lang: str) -> str:
-    try:
-        model = 'gpt-oss:20b-cloud'
-        history_manager = HistoryManager()
-        language_manager = LanguageManager()
-        prompt_manager = PromptManager()
+# Функция сбора сообщений для модели
+def _build_messages(prompt: str, lang: str) -> list:
+    '''Собирает системные промпты и историю диалога'''
+    history_manager = HistoryManager()
+    language_manager = LanguageManager()
+    prompt_manager = PromptManager()
 
-        system_prompts = language_manager.translate_prompts(lang)
+    system_prompts = language_manager.translate_prompts(lang)
+    chat_id = history_manager.chat_manager.current_chat_id
+    custom_prompt = prompt_manager.get_prompt(chat_id)
 
-        chat_id = history_manager.chat_manager.current_chat_id
-        custom_prompt = prompt_manager.get_prompt(chat_id)
-
-        chat_history = history_manager.get_history()
+    chat_history = history_manager.get_history()
+    if prompt:
         chat_history.append({'role': 'user', 'content': prompt})
-        if not chat_history:
-            chat_history = [{'role': 'user', 'content': prompt}]
+    if not chat_history:
+        chat_history = [{'role': 'user', 'content': prompt}]
 
-        messages = [
-            {'role': 'system', 'content': system_prompts[0]},
-            {'role': 'system', 'content': system_prompts[1]},
-            {'role': 'system', 'content': system_prompts[2]},
-            {'role': 'system', 'content': system_prompts[3]}
-        ]
-
-        if custom_prompt:
-            messages.append({'role': 'system', 'content': f'[ДОПОЛНИТЕЛЬНАЯ ИНСТРУКЦИЯ ПОЛЬЗОВАТЕЛЯ]: {custom_prompt}'})
-
-        messages.extend(chat_history)
-
-        response = client.chat(
-            model=model,
-            messages=messages
+    messages = [
+        {'role': 'system', 'content': text}
+        for text in system_prompts
+    ]
+    if custom_prompt:
+        messages.append(
+            {
+                'role': 'system',
+                'content': f'[ДОПОЛНИТЕЛЬНАЯ ИНСТРУКЦИЯ ПОЛЬЗОВАТЕЛЯ]: {custom_prompt}'
+            }
         )
 
-        return response['message']['content']
-    except:
-        return False
+    for message in chat_history:
+        if message.get('msg_type', 'text') != 'image':
+            messages.append(
+                {
+                    'role': message['role'],
+                    'content': message['content']
+                }
+            )
+    return messages
+
+
+# Функция получения ответа от нейросети
+def get_ai_response(prompt: str, lang: str) -> str:
+    '''Получает ответ нейросети через бесплатный OpenAI-совместимый API'''
+    try:
+        messages = _build_messages(prompt, lang)
+        for url, model_name in zip(API_URLS, MODEL_NAMES):
+            try:
+                payload = {'model': model_name, 'messages': messages}
+                response = requests.post(url, json=payload, timeout=TIMEOUT)
+                response.raise_for_status()
+                choices = response.json().get('choices') or []
+                if not choices:
+                    continue
+                content = str(choices[0].get('message', {}).get('content') or '').strip()
+                if content:
+                    return content
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False

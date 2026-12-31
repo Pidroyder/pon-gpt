@@ -174,10 +174,15 @@ class ChatManager:
             messages = self.get_current_chat_messages()
 
             from image_generator import delete_images
+            base_dir = os.path.dirname(self._get_chats_path())
             for msg in messages:
                 if msg.get('msg_type') == 'image':
-                    image_path = msg.get('content')
-                    if image_path:
+                    content = msg.get('content')
+                    if content:
+                        image_path = (
+                            content if os.path.isabs(content)
+                            else os.path.join(base_dir, content)
+                        )
                         delete_images(image_path)
 
             file_path = self.get_chat_file_path(self.current_chat_id)

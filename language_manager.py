@@ -416,8 +416,6 @@ class LanguageManager:
             lang = self.get_saved_language()
         return self._translations.get(lang, self._translations['RU'])
 
-    # language_manager.py - обновленный метод translate_prompts
-
     def translate_prompts(self, lang: str = None) -> dict:
         '''Возвращает словарь с переведенными системными промптами'''
         prompts = {

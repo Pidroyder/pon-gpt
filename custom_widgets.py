@@ -198,7 +198,7 @@ class ImageMessage(MDCard):
             size_hint_y=None,
             radius=self.radius,
             padding=[dp(5), dp(5), dp(5), dp(5)],
-            md_bg_color=(.11, .11, .11, 1)
+            md_bg_color=(0, 0, .9, 1) if role == 'user' else (.11, .11, .11, 1)
         )
         self.image_container.height = 0
         self.main_layout.add_widget(self.image_container)
@@ -277,7 +277,6 @@ class ImageMessage(MDCard):
 # Создание класса кодового сообщения
 class CodeArea(MDCard):
     '''Виджет для отображения кода с подсветкой синтаксиса'''
-
     def __init__(self, code='', align='left', role='assistant', **kwargs):
         super().__init__(**kwargs)
 

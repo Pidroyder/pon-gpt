@@ -4,7 +4,6 @@ import os
 import re
 import uuid
 import shutil
-
 import sys
 import traceback
 import faulthandler
@@ -17,7 +16,6 @@ from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.utils import platform
-
 if platform == 'android':
     try:
         from android.storage import app_storage_path
@@ -29,13 +27,11 @@ if platform == 'android':
             Permission.RECORD_AUDIO,
             Permission.CAMERA
         ])
+        from jnius import autoclass
     except:
         app_storage_path = None
 else:
     app_storage_path = None
-
-
-# Диагностика крашей лог файла и faulthandler
 try:
     if platform == 'android' and app_storage_path:
         _CRASH_LOG = os.path.join(app_storage_path(), 'crash.log')
@@ -49,9 +45,9 @@ try:
             pass
     _log('--- PonGPT boot ---')
     faulthandler.enable(_crash_file)
-    def _excepthook(t, v, tb):
-        _log(''.join(traceback.format_exception(t, v, tb)))
-        sys.__excepthook__(t, v, tb)
+    def _excepthook(exc_type, exc_value, traceback):
+        _log(''.join(traceback.format_exception(exc_type, exc_value, traceback)))
+        sys.__excepthook__(exc_type, exc_value, traceback)
     sys.excepthook = _excepthook
 except:
     _log = lambda msg: None
@@ -59,6 +55,7 @@ except:
 from history_manager import HistoryManager
 from language_manager import LanguageManager
 from prompt_manager import PromptManager
+
 from custom_widgets import Message, ImageMessage, CodeArea
 from image_generator import create_image
 from voice_input import VoiceInput
@@ -140,9 +137,9 @@ class GUI(MDBoxLayout):
         '''Обновляет все составные сообщения в чате'''
         update_all_composite_messages(self)
 
-    def on_scroll_change(self, scroll_y):
+    def on_scroll_change(self, scroll_y=None):
         '''Обрабатывает изменение позиции прокрутки'''
-        handle_scroll_change(scroll_y, self)
+        handle_scroll_change(self)
 
     def _on_container_height_change(self, instance, value):
         '''Вызывается при изменении размера контейнера'''
@@ -222,6 +219,27 @@ class GUI(MDBoxLayout):
             threading.Thread(target=self._process_image_generation, args=(prompt,)).start()
         else:
             threading.Thread(target=self._process_response, args=(prompt,)).start()
+
+    def process_ocr_text(self, text: str):
+        '''Передаёт распознанный текст в модель'''
+        self._is_processing = True
+        self.ids.send_button.disabled = True
+        self.ids.clear_history_button.disabled = False
+
+        self.history_manager.add_message('user', text, 'ocr')
+
+        container = self.ids.messages_container
+        self.loading_message = Message(
+            text=self.texts['loading_message'], align='left', role='assistant'
+        )
+        container.add_widget(self.loading_message)
+
+        Clock.schedule_once(lambda dt: self.update_container(), 0)
+        Clock.schedule_once(lambda dt: self.update_container(), .1)
+        Clock.schedule_once(lambda dt: self.update_container(), .3)
+        Clock.schedule_once(lambda dt: self._scroll_to_bottom_if_needed(), .2)
+
+        threading.Thread(target=self._process_response, args=('',)).start()
 
     def _process_response(self, prompt):
         '''
@@ -493,8 +511,7 @@ class GUI(MDBoxLayout):
 
     def open_link(self):
         '''Открывает ссылку в системном браузере через Android Intent'''
-        try:
-            from jnius import autoclass
+        if platform == 'android':
             PythonActivity = autoclass('org.kivy.android.PythonActivity')
             Intent = autoclass('android.content.Intent')
             Uri = autoclass('android.net.Uri')
@@ -502,16 +519,34 @@ class GUI(MDBoxLayout):
             intent = Intent(Intent.ACTION_VIEW,
                             Uri.parse('https://github.com/Pidroyder/pon-gpt'))
             activity.startActivity(intent)
-        except Exception:
-            pass
+
+
+    def show_sent_image(self, image_path: str):
+        '''Отображает отправленное пользователем фото в чате'''
+        filename = os.path.basename(image_path)
+        rel_path = os.path.join('sent_images', filename)
+        self.history_manager.add_message('user', rel_path, 'image')
+
+        image_message = ImageMessage(
+            image_path=image_path, align='right', role='user'
+        )
+        container = self.ids.messages_container
+        container.add_widget(image_message)
+        self.ids.clear_history_button.disabled = False
+
+        Clock.schedule_once(lambda dt: image_message._update_size(), .1)
+        Clock.schedule_once(lambda dt: image_message._update_size(), .3)
+        Clock.schedule_once(lambda dt: self.update_container(), -1)
+        Clock.schedule_once(lambda dt: self.update_container(), .1)
+        Clock.schedule_once(lambda dt: self._scroll_to_bottom_if_needed(), .2)
 
     def _on_image_processed(self, text, image_path):
         '''Обрабатывает успешное распознавание текста'''
         on_image_processed(self, text, image_path)
 
-    def _on_image_processed_error(self, error_message):
+    def _on_image_processed_error(self, error_message, image_path=None):
         '''Обрабатывает ошибку распознавания'''
-        on_image_processed_error(self, error_message)
+        on_image_processed_error(self, error_message, image_path)
 
     def _get_sent_images_dir_path(self, dir_name='sent_images') -> str:
         '''Получает путь к папке с отправленными изображениями'''
@@ -520,7 +555,7 @@ class GUI(MDBoxLayout):
         else:
             return os.path.join(os.path.dirname(__file__), dir_name)
 
-    def send_image_response(self, image_path: str, prompt: str):
+    def send_image_response(self, image_path: str):
         '''Отправляет изображение в чат'''
         container = self.ids.messages_container
         try:
@@ -528,7 +563,8 @@ class GUI(MDBoxLayout):
                 container.remove_widget(self.loading_message)
 
             filename = os.path.basename(image_path)
-            self.history_manager.add_message('assistant', filename, 'image')
+            rel_path = os.path.join('images', filename)
+            self.history_manager.add_message('assistant', rel_path, 'image')
 
             images_dir = self._get_images_dir_path()
             full_path = os.path.join(images_dir, filename)
@@ -558,7 +594,7 @@ class GUI(MDBoxLayout):
             image_path = create_image(prompt, filename)
 
             if image_path:
-                Clock.schedule_once(lambda dt: self.send_image_response(image_path, prompt), 0)
+                Clock.schedule_once(lambda dt: self.send_image_response(image_path), 0)
             else:
                 error_message = self.texts.get('image_error', 'Ошибка генерации изображения')
                 Clock.schedule_once(lambda dt: self.send_ai_response(error_message), 0)
@@ -704,26 +740,30 @@ if __name__ == '__main__':
     try:
         PonGPTApp().run()
     except Exception:
-        _tb = traceback.format_exc()
-        _log(_tb)
+        _traceback = traceback.format_exc()
+        _log(_traceback)
         try:
             from kivy.app import App
             from kivy.uix.label import Label
             from kivy.uix.scrollview import ScrollView
             from kivy.uix.boxlayout import BoxLayout
             from kivy.core.window import Window
+            
             Window.clearcolor = (.08, 0, 0, 1)
-
+            
+            
             class CrashApp(App):
                 def build(self):
                     root = BoxLayout()
-                    sv = ScrollView()
-                    lbl = Label(text=_tb, color=(1, .35, .35, 1),
+                    scroll_view = ScrollView()
+                    label = Label(text=_traceback, color=(1, .35, .35, 1),
                                 font_size='11sp', halign='left', valign='top')
-                    lbl.bind(width=lambda i, w: setattr(lbl, 'text_size', (w, None)))
-                    sv.add_widget(lbl)
-                    root.add_widget(sv)
+                    label.bind(width=lambda i, width: setattr(label, 'text_size', (width, None)))
+                    scroll_view.add_widget(label)
+                    root.add_widget(scroll_view)
                     return root
+                
+                
             CrashApp().run()
         except Exception:
             pass

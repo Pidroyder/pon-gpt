@@ -15,25 +15,33 @@ from kivy.uix.popup import Popup
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.core.window import Window
-from kivy.utils import platform as _platform
+from kivy.utils import platform
+if platform == 'android':
+    import jnius_config
+    from android_image_picker import pick_image
 
 from custom_widgets import CodeArea, ImageMessage
-
-
-def _is_android():
-    '''Определяет, запущено ли приложение на Android, без зависимости от глобального `platform`'''
-    try:
-        return _platform == 'android'
-    except Exception:
-        try:
-            import jnius_config
-            return True
-        except Exception:
-            return False
 from OCR import get_text_from_image
 
 
 # Функции для работы с историей
+def _resolve_image_path(images_dir: str, content: str) -> str:
+    '''Получает путь к сохранённому изображению'''
+    if not content:
+        return ''
+    if os.path.isabs(content):
+        return content
+    base_dir = os.path.dirname(images_dir)
+    candidates = [
+        os.path.join(base_dir, content),
+        os.path.join(images_dir, content)
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return candidates[0]
+
+
 def load_chat_history(self):
     '''Загружает историю чата при запуске'''
     history = self.history_manager.get_history()
@@ -46,10 +54,13 @@ def load_chat_history(self):
             msg_type = msg.get('msg_type', 'text')
             align = 'right' if role == 'user' else 'left'
 
+            if msg_type == 'ocr':
+                continue
+
             if msg_type == 'image':
                 try:
-                    full_path = os.path.join(images_dir, content)
-                    if os.path.exists(full_path):
+                    full_path = _resolve_image_path(images_dir, content)
+                    if os.path.isfile(full_path):
                         image_message = ImageMessage(image_path=full_path, align=align, role=role)
                         container.add_widget(image_message)
                         Clock.schedule_once(lambda dt, img=image_message: img._update_size(), .1)
@@ -65,8 +76,6 @@ def load_chat_history(self):
                 container.add_widget(message)
                 if isinstance(message, MDBoxLayout) and len(message.children) > 0:
                     Clock.schedule_once(lambda dt, msg=message: self._update_container_children(msg), .1)
-                    Clock.schedule_once(lambda dt, msg=message: self._update_container_children(msg), .3)
-                    Clock.schedule_once(lambda dt, msg=message: self._update_container_children(msg), .5)
                     Clock.schedule_once(lambda dt, msg=message: self._scroll_code_areas_to_top(msg), .6)
 
         Clock.schedule_once(lambda dt: self.update_container(), -1)
@@ -88,7 +97,6 @@ def update_all_composite_messages(self):
         if isinstance(child, MDBoxLayout):
             if len(child.children) > 1 or any(isinstance(chat, CodeArea) for chat in child.children):
                 Clock.schedule_once(lambda dt, msg=child: self._update_container_children(msg), .1)
-                Clock.schedule_once(lambda dt, msg=child: self._update_container_children(msg), .3)
                 Clock.schedule_once(lambda dt, msg=child: self._update_container_children(msg), .5)
 
 
@@ -96,17 +104,17 @@ def update_all_composite_messages(self):
 def on_container_height_change(container, is_scrolling_to_bottom, check_scroll_callback):
     '''Вызывается при изменении размера контейнера'''
     if not is_scrolling_to_bottom:
-        Clock.schedule_once(lambda dt: check_scroll_callback(), 0.1)
+        Clock.schedule_once(lambda dt: check_scroll_callback(), .1)
 
 
-def on_scroll_change(scroll_y, is_scrolling_to_bottom, scroll_down_button, messages_scroll, messages_container):
+def on_scroll_change(is_scrolling_to_bottom,
+                     scroll_down_button, messages_scroll, messages_container):
     '''Обрабатывает изменение позиции прокрутки'''
     if is_scrolling_to_bottom:
         return
 
     is_at_bottom = is_scroll_at_bottom(messages_scroll, messages_container)
     toggle_scroll_button(not is_at_bottom, scroll_down_button)
-
     return not is_at_bottom
 
 
@@ -132,7 +140,6 @@ def check_scroll_position(messages_scroll, scroll_down_button, messages_containe
     if hasattr(messages_scroll, '_update_scroll_y'):
         messages_scroll._update_scroll_y()
     return on_scroll_change(
-        messages_scroll.scroll_y,
         False,
         scroll_down_button,
         messages_scroll,
@@ -157,7 +164,7 @@ def scroll_to_bottom_if_needed(is_user_scrolled_up, scroll_to_bottom_callback):
         scroll_to_bottom_callback(None)
 
 
-def handle_scroll_change(scroll_y, self):
+def handle_scroll_change(self):
     '''Обрабатывает изменение прокрутки из kv'''
     if hasattr(self, '_is_scrolling_to_bottom') and self._is_scrolling_to_bottom:
         return
@@ -369,19 +376,12 @@ def select_image(self, instance):
     if self._is_processing:
         return
 
-    if _is_android():
+    if platform == 'android':
         try:
-            from android_image_picker import pick_image
             pick_image(lambda path: Clock.schedule_once(
                 lambda dt: _on_native_image_picked(self, path), 0))
-        except Exception as e:
-            if hasattr(self, '_log'):
-                try:
-                    self._log(f'Image picker error: {e}')
-                except Exception:
-                    pass
-            else:
-                print(f'Image picker error: {e}')
+        except Exception:
+            pass
         return
 
     start_path = os.path.expanduser('~')
@@ -467,19 +467,11 @@ def select_image(self, instance):
 def _on_native_image_picked(self, path):
     if not path:
         try:
-            self._log('pick_image: no path returned from picker')
-        except Exception:
-            pass
-        try:
             self.ids.prompt_input.hint_text = 'Не удалось получить изображение'
             Clock.schedule_once(lambda dt: self._restore_hint_text(), 3)
         except Exception:
             pass
         return
-    try:
-        self._log(f'pick_image: picked path={path}')
-    except Exception:
-        pass
     _start_image_processing(self, path)
 
 
@@ -494,15 +486,17 @@ def on_image_selected(self, filechooser):
 
 
 def _start_image_processing(self, selected_file):
+    self._is_processing = True
     threading.Thread(target=self._process_image, args=(selected_file,)).start()
 
-    self.ids.prompt_input.text = self.texts['ocr_processing']
+    self.ids.prompt_input.hint_text = self.texts['ocr_processing']
     self.ids.prompt_input.disabled = True
     self.ids.send_button.disabled = True
 
 
 def process_image(self, image_path):
     '''Обрабатывает изображение в отдельном потоке'''
+    dest_path = None
     try:
         sent_image_dir = self._get_sent_images_dir_path()
         if not os.path.exists(sent_image_dir):
@@ -512,39 +506,49 @@ def process_image(self, image_path):
         dest_path = os.path.join(sent_image_dir, filename)
 
         shutil.copy2(image_path, dest_path)
+        Clock.schedule_once(lambda dt: self.show_sent_image(dest_path), 0)
+
         text = get_text_from_image(filename)
 
         if text and text.strip():
             Clock.schedule_once(lambda dt: self._on_image_processed(text, dest_path), 0)
         else:
-            Clock.schedule_once(lambda dt: self._on_image_processed_error(self.texts['ocr_no_text']), 0)
+            Clock.schedule_once(
+                lambda dt: self._on_image_processed_error(
+                    self.texts['ocr_no_text'], dest_path
+                ), 0
+            )
     except Exception as e:
+        error_text = self.texts['ocr_error_message']
         error_msg = str(e)
-        Clock.schedule_once(lambda dt: self._on_image_processed_error(f"{self.texts['ocr_error_message']}: {error_msg}"), 0)
+        Clock.schedule_once(
+            lambda dt: self._on_image_processed_error(
+                f'{error_text}: {error_msg}', dest_path
+            ), 0
+        )
 
 
 def on_image_processed(self, text, image_path):
     '''Обрабатывает успешное распознавание текста'''
     self.ids.prompt_input.disabled = False
     self.ids.send_button.disabled = False
-
-    self.ids.prompt_input.text = text
+    self.ids.prompt_input.text = ''
     self.ids.prompt_input.hint_text = self.texts['ocr_success']
 
-    Clock.schedule_once(lambda dt: self.send_prompt(None), .5)
+    Clock.schedule_once(lambda dt: self.process_ocr_text(text), 0)
     Clock.schedule_once(lambda dt: self._restore_hint_text(), 3)
 
 
-def on_image_processed_error(self, error_message):
+def on_image_processed_error(self, error_message, image_path=None):
     '''Обрабатывает ошибку распознавания'''
+    self._is_processing = False
     self.ids.prompt_input.disabled = False
     self.ids.send_button.disabled = False
-    self.ids.prompt_input.text = error_message
-    self.ids.prompt_input.hint_text = self.texts.get('prompt_hint_text', '')
-    Clock.schedule_once(lambda dt: self._restore_hint_text(), 3)
+    self.ids.prompt_input.text = ''
+    self.ids.prompt_input.hint_text = str(error_message)[:120]
+    Clock.schedule_once(lambda dt: self._restore_hint_text(), 4)
 
 
-# Функции для работы с промптами
 def show_prompts_dialog(self, instance):
     '''Показывает диалог добавления промпта'''
     current_chat_id = self.history_manager.chat_manager.current_chat_id

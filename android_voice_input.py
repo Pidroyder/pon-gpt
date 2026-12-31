@@ -1,6 +1,9 @@
 # Импорт зависимостей
 from kivy.clock import Clock
 from kivy.utils import platform
+if platform == 'android':
+    from jnius import autoclass
+    from android import activity as android_activity
 
 
 class AndroidVoiceInput:
@@ -12,7 +15,6 @@ class AndroidVoiceInput:
         self._ensure_available()
 
     def _ensure_available(self):
-        from jnius import autoclass
         SpeechRecognizer = autoclass('android.speech.SpeechRecognizer')
         if SpeechRecognizer.isRecognitionAvailable(
                 autoclass('org.kivy.android.PythonActivity').mActivity) is False:
@@ -27,9 +29,6 @@ class AndroidVoiceInput:
         self._is_listening = True
 
         try:
-            from jnius import autoclass
-            from android import activity as android_activity
-
             Intent = autoclass('android.content.Intent')
             RecognizerIntent = autoclass('android.speech.RecognizerIntent')
             PythonActivity = autoclass('org.kivy.android.PythonActivity')

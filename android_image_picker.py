@@ -4,11 +4,14 @@ import uuid
 import mimetypes
 
 from kivy.clock import Clock
+from kivy.utils import platform
+if platform == 'android':
+    from jnius import autoclass
+    from android.storage import app_storage_path
 
 
 def _log(msg):
     try:
-        from android.storage import app_storage_path
         with open(os.path.join(app_storage_path(), 'picker.log'), 'a') as file:
             file.write(msg + '\n')
     except Exception:
@@ -16,12 +19,10 @@ def _log(msg):
 
 
 def _copy_uri_to_cache(uri):
-    '''Копирует выбранное изображение из системного URI в папку приложения'''
+    '''Копирует выбранное изображение из
+    системного URI в папку users_images приложения'''
     dest_dir = None
     try:
-        from jnius import autoclass
-        from android.storage import app_storage_path
-
         PythonActivity = autoclass('org.kivy.android.PythonActivity')
         resolver = PythonActivity.mActivity.getContentResolver()
 
@@ -30,7 +31,8 @@ def _copy_uri_to_cache(uri):
         if ext not in ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp'):
             ext = '.jpg'
 
-        dest_dir = os.path.join(app_storage_path(), 'picked')
+        # Сохраняем в папку users_images
+        dest_dir = os.path.join(app_storage_path(), 'users_images')
         if not os.path.exists(dest_dir):
             os.makedirs(dest_dir)
 
@@ -38,7 +40,6 @@ def _copy_uri_to_cache(uri):
 
         total = 0
         try:
-            PFD = autoclass('android.os.ParcelFileDescriptor')
             pfd = resolver.openFileDescriptor(uri, 'r')
             fd = pfd.detachFd()
             with os.fdopen(fd, 'rb') as fsrc:
@@ -86,12 +87,11 @@ def _copy_uri_to_cache(uri):
 
 
 def pick_image(on_result):
-    '''Открывает системный выбор изображения и возвращает путь через callback'''
+    '''Открывает системный выбор изображения
+     и возвращает путь через callback'''
     try:
-        from jnius import autoclass
-        from android import activity as android_activity
-
         _log('pick_image: starting')
+        from android import activity as android_activity
 
         Intent = autoclass('android.content.Intent')
         PythonActivity = autoclass('org.kivy.android.PythonActivity')

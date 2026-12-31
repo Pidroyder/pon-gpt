@@ -5,7 +5,6 @@ from datetime import datetime
 
 from picwish import PicWish, T2ITheme, T2IQuality, T2ISize
 from kivy.utils import platform
-
 if platform == 'android':
     try:
         from android.storage import app_storage_path
@@ -36,7 +35,6 @@ def create_image(prompt: str, filename: str) -> str:
             os.makedirs(images_dir)
 
         file_path = os.path.join(images_dir, f'{filename}.png')
-
         asyncio.run(draw_image(prompt, file_path))
 
         return file_path
